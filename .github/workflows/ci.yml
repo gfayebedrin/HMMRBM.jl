@@ -6,17 +6,34 @@ on:
 
 jobs:
   test:
+    name: Julia ${{ matrix.julia }} / RBM ${{ matrix.rbm }}
     runs-on: ubuntu-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - julia: '1.10'
+            rbm: 'latest'
+          - julia: '1.11'
+            rbm: '3.8.1'   # version used in the paper
     steps:
       - uses: actions/checkout@v4
 
       - name: Set up Julia
         uses: julia-actions/setup-julia@v2
         with:
-          version: '1.10'
+          version: ${{ matrix.julia }}
 
       - name: Install dependencies
         run: julia --project=. -e 'using Pkg; Pkg.instantiate()'
 
+      - name: Pin RestrictedBoltzmannMachines
+        if: matrix.rbm != 'latest'
+        run: |
+          julia --project=. -e '
+            using Pkg
+            Pkg.add(name="RestrictedBoltzmannMachines", version="${{ matrix.rbm }}")
+            Pkg.pin("RestrictedBoltzmannMachines")'
+
       - name: Run tests
-        run: julia --project=. -e 'using Pkg; Pkg.test()'
+        run: julia --project=. -e 'using Pkg; Pkg.status(); Pkg.test()'

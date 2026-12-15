@@ -10,7 +10,7 @@ Base.BroadcastStyle(::Type{T}) where {T<:ConstrainedTransitions}= Base.Broadcast
 Base.broadcast(f, A::ConstrainedTransitions) = _broadcast(f, A)
 
 function Base.copy(bc::Base.Broadcast.Broadcasted{Base.Broadcast.ArrayStyle{T}}) where {T<:ConstrainedTransitions}
-    @argcheck length(bc.args) == 1 "broadcast over SparseTransitions only supports unary functions"
+    @argcheck length(bc.args) == 1 "broadcast over $T only supports unary functions"
     arg = first(bc.args)
     A = arg isa T ? arg :
         arg isa Base.Broadcast.Extruded ? arg.value :

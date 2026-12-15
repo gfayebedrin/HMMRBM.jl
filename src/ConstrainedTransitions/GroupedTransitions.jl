@@ -146,9 +146,14 @@ Maximum-likelihood update under the grouped constraint. With `ξ = expected`:
 - The probability of staying in group `g` is the fraction of all transitions out of
   group `g` that stay in it, pooled over the states of `g`.
 - Within group `g`, row `k` is that staying probability times the normalised counts
-  `ξ[k, :]` inside the group (uniform `1 / K` if the row has no counts).
+  `ξ[k, :]` inside the group.
 - `between[g, h]` is the fraction of transitions out of group `g` that go to group `h`,
   divided by `K` because it is spread over the `K` states of `h`.
+
+If state `k` of group `g` has no counts towards its own group, its within-group row is
+set to `1 / K` instead of being scaled by the staying probability. That full row then
+sums to more than 1 (by the probability of leaving group `g`). During `baum_welch` this
+does not happen, because a small positive offset is added to every expected count.
 """
 function baum_welch_transition_update!(trans::GroupedTransitions{T}, logtrans::GroupedTransitions, expected::AbstractMatrix) where {T}
     P = group_count(trans)

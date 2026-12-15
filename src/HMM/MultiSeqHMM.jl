@@ -154,7 +154,8 @@ function Adapt.adapt_structure(to, m::MultiSeqHMM)
         [adapt(to, x) for x in m.inits],
         [adapt(to, x) for x in m.transitions],
         [adapt(to, x) for x in m.emissions],
-        adapt(to, m.θ)
+        adapt(to, m.θ),
+        m.hyperparameters,
     )
 end
 

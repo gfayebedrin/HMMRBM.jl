@@ -3,6 +3,7 @@ module HMMTests
 using Random
 using Test
 
+using Adapt: adapt
 using DensityInterface: logdensityof
 using HiddenMarkovModels
 using StatsAPI
@@ -60,6 +61,7 @@ end
     )
 
     @test length(hmm) == 1
+    @test HMMRBM.hyperparameters(adapt(Array, hmm)) == (; l2)
     seq = hmm[1]
     @test HMMRBM.sequence_index(seq) == 1
     @test HMMRBM.parent(seq) === hmm

@@ -10,6 +10,9 @@ where `E_v` is the visible-layer energy (the field term) and `Γᵢ` the cumulan
 function of visible unit `i`. In an HMM, `h` is the learned parameter of one state.
 
 `l2` is the weight of the penalty `l2 * sum(abs2, h)` used when fitting `h`.
+
+`rand(rng, dist)` samples with the global RNG and ignores `rng`, because
+`RestrictedBoltzmannMachines.sample_v_from_h` takes no RNG argument.
 """
 struct RBMEmission{H} <: Distribution
     rbm::RestrictedBoltzmannMachines.RBM

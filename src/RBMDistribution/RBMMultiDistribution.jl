@@ -11,6 +11,9 @@ A mixture of [`RBMEmission`](@ref) distributions of the same `rbm`:
 Keeping both in one array lets the optimiser fit them together.
 
 `l2` is the weight of the penalty `l2 * sum(abs2, hiddens)`. The logits are not penalised.
+
+`rand(rng, dist)` draws the component with `rng`, but samples the visible units with the
+global RNG, as for [`RBMEmission`](@ref).
 """
 struct RBMMultiEmission{Θ} <: Distribution
     rbm::RestrictedBoltzmannMachines.RBM

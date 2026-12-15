@@ -5,6 +5,17 @@ type: software
 authors:
   - family-names: "Faye-Bédrin"
     given-names: "Guillaume"
+    affiliation: "Laboratoire Jean Perrin"
+    orcid: "https://orcid.org/0009-0008-8517-0872"
+abstract: >-
+  HMMRBM.jl is a Julia package that implements two things. First, a framework to
+  train hidden Markov models on several sequences with custom emission distributions
+  whose parameters are shared across sequences: each sequence has its own initial
+  distribution, transition matrix and emission family, while the emission parameter
+  of each state is common to all sequences. Second, an implementation of this
+  framework with restricted Boltzmann machine (RBM) emissions, where each state is a
+  vector in the hidden-unit space of a pre-trained RBM and emits visible
+  configurations from the RBM conditioned on that vector.
 version: "1.0.3"
 date-released: "2026-12-15"
 license: GPL-3.0-only

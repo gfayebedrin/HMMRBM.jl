@@ -5,8 +5,8 @@ type: software
 authors:
   - family-names: "Faye-Bédrin"
     given-names: "Guillaume"
-version: "1.0.2"
-date-released: "2026-11-25"
+version: "1.0.3"
+date-released: "2026-12-15"
 license: GPL-3.0-only
 repository-code: "https://github.com/gfayebedrin/HMMRBM.jl"
 url: "https://gfayebedrin.github.io/HMMRBM.jl/stable"
@@ -20,4 +20,4 @@ keywords:
 # identifiers:
 #   - type: doi
 #     value: "10.5281/zenodo.XXXXXXX"
-#     description: "Version-specific DOI for v1.0.2"
+#     description: "Version-specific DOI for v1.0.3"

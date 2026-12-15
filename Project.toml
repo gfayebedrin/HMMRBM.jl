@@ -1,5 +1,6 @@
 name = "HMMRBM"
 uuid = "bfa31696-7586-4689-9387-6c23d6d4ad35"
+authors = ["Guillaume Faye-Bédrin"]
 version = "1.0.2"
 
 [deps]

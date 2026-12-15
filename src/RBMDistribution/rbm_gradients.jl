@@ -3,7 +3,12 @@
     cgfs!(out, visible, inputs)
     cgfs!(out, rbm, h)
 
-In place cumulant generating function (CGF) evaluations for RBM components.
+Write into `out` the cumulant generating function `Γᵢ` of each unit of a layer at the given
+inputs, that is the log normalisation constant of unit `i` given its input. With a layer and
+`inputs`, the layer's own fields are added to the inputs. With an RBM and `h`, the inputs
+are `W h` and the layer is the visible layer.
+
+Binary layers have a faster method that uses `log1pexp_fast`.
 """
 function cgfs!(out::AbstractArray, x, y)
     out .= RestrictedBoltzmannMachines.cgfs(x, y)
@@ -25,12 +30,14 @@ end
     log_P_v_given_h(rbm, v, h)
     log_P_v_given_h(rbm, Eᵥ, Wᵀv, h)
 
-Log probability of the visible units given the hidden units of the RBM.
+`log P(v | h)` for an RBM with hidden units clamped to `h`, see [`RBMEmission`](@ref).
 
-## Optimisation
-Use `log_P_v_given_h(rbm, Eᵥ, Wᵀv, h)` when repeatedly evaluating for the same visible vector `v`.
-- `Eᵥ` should be precomputed as `energy(rbm.visible, v)`.
-- `Wᵀv` should be precomputed as `rbm.w' * v`.
+`v` can hold one visible vector or several as columns, and `h` one hidden vector or
+several as columns. The result is indexed by (column of `v`, column of `h`) and is a
+scalar when both are vectors.
+
+The second form takes the parts that depend only on `v`, for use when `v` is fixed and
+`h` varies: `Eᵥ = energy(rbm.visible, v)` and `Wᵀv = rbm.w' * v`.
 """
 function log_P_v_given_h(rbm::RestrictedBoltzmannMachines.RBM, Eᵥ::Union{AbstractArray,Real}, Wᵀv::AbstractArray, h::AbstractArray)
     interaction = my_mult(Wᵀv', h)
@@ -50,6 +57,8 @@ end
 
 """
     log_P_v_given_h!(out, rbm, Eᵥ, Wᵀv, h)
+
+In-place version of [`log_P_v_given_h`](@ref).
 """
 function log_P_v_given_h!(out::AbstractArray, rbm::RestrictedBoltzmannMachines.RBM, Eᵥ::Union{AbstractArray,Real}, Wᵀv::AbstractArray, h::AbstractArray)
     interaction = my_mult(Wᵀv', h)
@@ -64,9 +73,8 @@ end
 """
     ∂ₕlog_P_v_given_h(rbm, Wᵀv, h)
 
-Gradient of the log probability of the visible units given the hidden units of the RBM.
-
-`Wᵀv` should be precomputed as `rbm.w' * v`.
+Gradient of `log P(v | h)` with respect to `h`: `Wᵀv - Wᵀ E[v | h]`, with
+`Wᵀv = rbm.w' * v`.
 """
 function ∂ₕlog_P_v_given_h(rbm::RestrictedBoltzmannMachines.RBM, Wᵀv::AbstractArray, h::AbstractVector)
     Wᵀv .- rbm.w' * RestrictedBoltzmannMachines.mean_v_from_h(rbm, h)
@@ -74,6 +82,8 @@ end
 
 """
     ∂ₕlog_P_v_given_h!(out, rbm, Wᵀv, h)
+
+In-place version of [`∂ₕlog_P_v_given_h`](@ref).
 """
 function ∂ₕlog_P_v_given_h!(out::AbstractArray, rbm::RestrictedBoltzmannMachines.RBM, Wᵀv::AbstractArray, h::AbstractVector)
     tmp = rbm.w' * RestrictedBoltzmannMachines.mean_v_from_h(rbm, h)
@@ -85,7 +95,9 @@ end
 """
     ∂ₕ²log_P_v_given_h(rbm, h)
 
-Diagonal of the Hessian of the log probability of the visible units given the hidden units of the RBM.
+Diagonal of the Hessian of `log P(v | h)` with respect to `h`, as a `Diagonal`. It does
+not depend on `v`. Valid for binary (0/1) visible units only, since it uses
+`Var[vᵢ | h] = mᵢ (1 - mᵢ)` where `m = E[v | h]`.
 """
 function ∂ₕ²log_P_v_given_h(rbm::RestrictedBoltzmannMachines.RBM, h::AbstractVector)
     mean_v = RestrictedBoltzmannMachines.mean_v_from_h(rbm, h)

@@ -1,15 +1,16 @@
-# --- MultiSeqHMM convenience constructors ---
-
-
 """
     MultiSeqHMM(; inits, transitions, rbms, hiddens, l2=0.0, logits=nothing)
 
-Construct a multi-sequence hidden Markov model whose emission distributions are driven by
-Restricted Boltzmann Machine parameters. The keyword arguments fill the per-sequence
-initial distributions and transition matrices, select one RBM per sequence, and provide
-the shared hidden-state parameters. When `logits` are omitted, a single hidden vector per
-state is assumed; supplying logits activates mixture emissions. The `l2` keyword stores
-the regularisation strength in the resulting model.
+Build a `MultiSeqHMM` with RBM emissions from explicit parameters, with one RBM per
+sequence.
+
+- Without `logits`: `hiddens` is the `n_states × n_hidden` matrix of hidden vectors, and
+  the emissions are [`RBMEmission`](@ref)s.
+- With `logits` (`n_states × n_mix`): `hiddens` is `n_states × n_mix × n_hidden`, and the
+  emissions are [`RBMMultiEmission`](@ref) mixtures.
+
+`l2` is the weight of the penalty on the hidden vectors, stored in the emission families
+and in `hyperparameters(hmm).l2`.
 """
 function MultiSeqHMM(;
     inits,

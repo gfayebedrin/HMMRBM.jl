@@ -6,8 +6,16 @@
     GroupedTransitions(::Type{<:Real}, group_count, states_per_group)
     GroupedTransitions(group_count, states_per_group)
 
-A transition matrix with grouped structure. The states are divided into `group_count` groups, each containing `states_per_group` states.
-Transitions within the same group are free, while transitions between different groups share the same probability.
+A transition matrix over `P = group_count` groups of `K = states_per_group` states each.
+State `i` belongs to group `(i - 1) ÷ K + 1`, so the groups are consecutive blocks.
+
+- `within[g, :, :]` is the `K × K` block of transitions inside group `g`, with free entries.
+- `between[g, h]` (for `g ≠ h`) is the probability of going from any state of group `g` to
+  any given state of group `h`. Every entry of that off-diagonal block is equal.
+  `between[g, g]` is not used.
+
+This reduces the number of free transition parameters from `N²` to `P K² + P (P - 1)`.
+The default constructors fill every entry with `1 / (P K)`, which is row-stochastic.
 """
 struct GroupedTransitions{T,W<:AbstractArray{T,3},B<:AbstractMatrix{T}} <: AbstractMatrix{T}
     within::W             # P × K × K
@@ -54,34 +62,32 @@ function GroupedTransitions(
     return GroupedTransitions(Float64, group_count, states_per_group)
 end
 
-# Accessors
 """
     group_count(A::GroupedTransitions)
 
-Get the number of groups represented by the grouped transition matrix.
+Number of groups `P`.
 """
 group_count(A::GroupedTransitions) = size(A.within, 1)
 
 """
     states_per_group(A::GroupedTransitions)
 
-Get the number of states per group represented by the grouped transition matrix.
+Number of states in each group `K`.
 """
 states_per_group(A::GroupedTransitions) = size(A.within, 2)
 
 """
     state_count(A::GroupedTransitions)
 
-Get the total number of states represented by the grouped transition matrix.
+Total number of states `P K`.
 """
 state_count(A::GroupedTransitions) = size(A.within, 1) * size(A.within, 2)
 
-# Derived sizes
 Base.size(A::GroupedTransitions) = (state_count(A), state_count(A))
 Base.eltype(::Type{GroupedTransitions{T}}) where {T} = T
 Base.IndexStyle(::Type{<:GroupedTransitions}) = IndexCartesian()
 
-# map global index → (group, local_index)
+# State index → (group, index within the group)
 function _split_index(i::Int, K::Int)
     g = (i - 1) ÷ K + 1
     k = (i - 1) % K + 1
@@ -99,7 +105,8 @@ function Base.getindex(A::GroupedTransitions, i::Int, j::Int)
     end
 end
 
-# Structure preserving broadcast
+# Broadcasting a unary function (such as `log`) keeps the grouped structure, so that
+# `log.(trans)` has the same type as `trans` and can be updated in place by training.
 
 Base.BroadcastStyle(::Type{<:GroupedTransitions}) = Base.Broadcast.ArrayStyle{GroupedTransitions}()
 
@@ -112,6 +119,7 @@ function _broadcast(f, A::GroupedTransitions)
         W[g, ki, kj] = f(A.within[g, ki, kj])
     end
 
+    # between[g, g] is unused, so it is set to 0 instead of f(between[g, g]).
     @inbounds for g in 1:size(A.between, 1), h in 1:size(A.between, 2)
         B[g, h] = g == h ? zero(T) : f(A.between[g, h])
     end
@@ -130,8 +138,18 @@ function Base.copy(bc::Base.Broadcast.Broadcasted{Base.Broadcast.ArrayStyle{Grou
     return _broadcast(bc.f, A)
 end
 
-# Baum-Welch update
+"""
+    baum_welch_transition_update!(trans::GroupedTransitions, logtrans::GroupedTransitions, expected)
 
+Maximum-likelihood update under the grouped constraint. With `ξ = expected`:
+
+- The probability of staying in group `g` is the fraction of all transitions out of
+  group `g` that stay in it, pooled over the states of `g`.
+- Within group `g`, row `k` is that staying probability times the normalised counts
+  `ξ[k, :]` inside the group (uniform `1 / K` if the row has no counts).
+- `between[g, h]` is the fraction of transitions out of group `g` that go to group `h`,
+  divided by `K` because it is spread over the `K` states of `h`.
+"""
 function baum_welch_transition_update!(trans::GroupedTransitions{T}, logtrans::GroupedTransitions, expected::AbstractMatrix) where {T}
     P = group_count(trans)
     K = states_per_group(trans)
@@ -159,7 +177,6 @@ function baum_welch_transition_update!(trans::GroupedTransitions{T}, logtrans::G
 
     epsT = eps(T)
 
-    # Within-group transitions
     @inbounds for g in 1:P
         group_persistence = expected_in[g] / (expected_out[g] + epsT)
         for ki in 1:K
@@ -176,7 +193,6 @@ function baum_welch_transition_update!(trans::GroupedTransitions{T}, logtrans::G
         end
     end
 
-    # Between-group transitions
     @inbounds for g in 1:P, h in 1:P
         if g != h
             trans.between[g, h] = expected_between[g, h] / (K * (expected_out[g] + epsT))

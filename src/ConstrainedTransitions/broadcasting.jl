@@ -1,3 +1,6 @@
+# Shared broadcasting rules for the constrained transition types: broadcasting a unary
+# function returns the same type, so that `log.(trans)` keeps the structure.
+
 const ConstrainedTransitions = Union{GroupedTransitions, SparseTransitions, AnnealedTransitions}
 
 function _broadcast end

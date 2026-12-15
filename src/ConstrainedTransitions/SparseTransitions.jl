@@ -1,14 +1,15 @@
 """
-    struct SparseTransitions{T, M} where {T, M<:AbstractMatrix{T}} <: AbstractMatrix{T}
+    struct SparseTransitions{T, M<:AbstractMatrix{T}} <: AbstractMatrix{T}
 
     SparseTransitions(transition, λ)
     SparseTransitions(::Type{<:AbstractMatrix}, state_count, λ)
     SparseTransitions(::Type{<:Real}, state_count, λ)
     SparseTransitions(state_count, λ)
 
-A transition matrix with a penalty on non diagonal elements. During Baum-Welch updates the
-off-diagonals are shrunk by `λ` before rows are renormalised, promoting self-transitions
-and sparsity away from the diagonal while keeping the matrix row-stochastic.
+A transition matrix whose Baum-Welch update subtracts `λ` from the expected count of each
+off-diagonal transition, which favours self-transitions and pushes rare transitions to
+(almost) zero. `λ` is in units of expected transitions, so its effect depends on the length of
+the sequence. The default constructors start from the uniform matrix.
 """
 struct SparseTransitions{T,M<:AbstractMatrix{T}} <: AbstractMatrix{T}
     transitions::M
@@ -30,12 +31,10 @@ function SparseTransitions(state_count::Integer, λ::Real)
     return SparseTransitions(Float64, state_count, λ)
 end
 
-# Accessors
-
 """
     state_count(A::SparseTransitions)
 
-Get the number of states represented by the sparse transition matrix.
+Number of states.
 """
 state_count(A::SparseTransitions) = size(A.transitions, 1)
 
@@ -64,8 +63,13 @@ function Base.copy(bc::Base.Broadcast.Broadcasted{Base.Broadcast.ArrayStyle{Spar
 end
 
 
-# Baum-Welch update
+"""
+    baum_welch_transition_update!(trans::SparseTransitions, logtrans::SparseTransitions, expected)
 
+Set `A[i, j] ∝ max(expected[i, j] - λ, eps)` for `i ≠ j` and `A[i, i] ∝ expected[i, i]`,
+then normalise each row. Off-diagonal entries are clipped at `eps(T)` rather than 0 so
+that `log(A)` stays finite.
+"""
 function baum_welch_transition_update!(trans::SparseTransitions{T}, logtrans::SparseTransitions, expected::AbstractMatrix) where {T}
     @argcheck size(trans) == size(expected) DimensionMismatch
     @argcheck all(expected .>= zero(T)) ArgumentError("expected counts must be non-negative")
@@ -74,7 +78,6 @@ function baum_welch_transition_update!(trans::SparseTransitions{T}, logtrans::Sp
     for j in 1:cols, i in 1:rows
         val = expected[i, j]
         if i != j
-            # Penalize off-diagonals
             val = max(eps(T), val - trans.λ)
         end
         trans.transitions[i, j] = val

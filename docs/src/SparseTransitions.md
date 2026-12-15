@@ -1,9 +1,10 @@
 # Sparse transition matrices
 
-`SparseTransitions` represents a row-stochastic transition matrix with an L1-like
-shrinkage on off-diagonal probabilities. During Baum-Welch updates, each off-diagonal
-entry is reduced by `λ` and clipped at zero before rows are renormalised. Larger values
-of `λ` therefore encourage self-transitions and sparsity away from the diagonal.
+`SparseTransitions` is a transition matrix whose Baum-Welch update subtracts `λ` from
+the expected count of each off-diagonal transition (clipping at a tiny positive value)
+before normalising the rows. Larger values of `λ` favour self-transitions and remove rare
+transitions. `λ` is a number of expected transitions, so the same value has less effect
+on longer sequences.
 
 ```julia
 julia> trans = HMMRBM.SparseTransitions(4, 0.2);
@@ -15,9 +16,8 @@ julia> trans[1, 4]
 0.25
 ```
 
-Sparse transitions can be passed directly to the `transitions` field of `MultiSeqHMM` and
-remain stochastic through the EM loop thanks to
-`HMMRBM.baum_welch_transition_update!`. If a row’s expected counts are fully zeroed, it is reset to a uniform distribution.
+A `SparseTransitions` can be used as a transition matrix of a `MultiSeqHMM`. Training then
+updates it with the method of `HMMRBM.baum_welch_transition_update!` below.
 
 ## Constructors
 
@@ -39,7 +39,9 @@ HMMRBM.baum_welch_transition_update!(::HMMRBM.SparseTransitions, ::HMMRBM.Sparse
 
 # Annealed transition matrices
 
-`AnnealedTransitions` represents a row-stochastic transition matrix with a parameter β that controls the inverse temperature of the model during training. Lower values lead to more uniform transitions; higher values to sparser transitions.
+`AnnealedTransitions` is a transition matrix whose Baum-Welch update raises each row of
+the usual update to the power `β` and renormalises it. `β > 1` gives sparser rows and
+`β < 1` more uniform rows.
 
 ## Constructors
 

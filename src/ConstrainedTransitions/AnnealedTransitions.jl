@@ -1,13 +1,15 @@
 """
-    struct AnnealedTransitions{T, M} where {T, M<:AbstractMatrix{T}} <: SparseTransitions{T,M}
+    struct AnnealedTransitions{T, M<:AbstractMatrix{T}} <: AbstractMatrix{T}
 
     AnnealedTransitions(transition, β)
     AnnealedTransitions(::Type{<:AbstractMatrix}, state_count, β)
     AnnealedTransitions(::Type{<:Real}, state_count, β)
     AnnealedTransitions(state_count, β)
 
-A variant of `SparseTransitions` where the penalty is applied as a power to the usual Baum-Welch update rather than a subtraction.
-In other words, this changes the temperature of the transition update, with `β > 1` promoting sparsity and `β < 1` promoting more uniform transitions.
+A transition matrix whose Baum-Welch update raises each row of the usual update to the
+power `β` and renormalises it. `β` acts as an inverse temperature: `β > 1` sharpens the
+rows (sparser transitions), `β < 1` flattens them, and `β = 1` is the usual update. The
+default constructors start from the uniform matrix.
 """
 struct AnnealedTransitions{T,M<:AbstractMatrix{T}} <: AbstractMatrix{T}
     transitions::M
@@ -29,12 +31,10 @@ function AnnealedTransitions(state_count::Integer, β::Real)
     return AnnealedTransitions(Float64, state_count, β)
 end
 
-# Accessors
-
 """
     state_count(A::AnnealedTransitions)
 
-Get the number of states represented by the annealed transition matrix.
+Number of states.
 """
 state_count(A::AnnealedTransitions) = size(A.transitions, 1)
 
@@ -62,7 +62,11 @@ function Base.copy(bc::Base.Broadcast.Broadcasted{Base.Broadcast.ArrayStyle{Anne
     return _broadcast(bc.f, A)
 end
 
+"""
+    baum_welch_transition_update!(trans::AnnealedTransitions, logtrans::AnnealedTransitions, expected)
 
+Set `A[i, j] ∝ (expected[i, j] / Σₖ expected[i, k])^β`, normalised over each row.
+"""
 function baum_welch_transition_update!(trans::AnnealedTransitions{T}, logtrans::AnnealedTransitions, expected::AbstractMatrix) where {T}
     @argcheck size(trans) == size(expected) DimensionMismatch
     @argcheck all(expected .>= zero(T)) ArgumentError("expected counts must be non-negative")

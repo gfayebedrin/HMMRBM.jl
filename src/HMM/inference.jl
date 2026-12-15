@@ -44,18 +44,31 @@ function HiddenMarkovModels.baum_welch!(
 end
 
 """
-    baum_welch(hmm_guess, obs_seq; atol, max_iterations, loglikelihood_increasing)
+    baum_welch(hmm_guess, obs_sequences; atol, max_iterations, loglikelihood_increasing, callback, optimizer, options)
 
-Apply the Baum-Welch algorithm to estimate the parameters of an HMM on `obs_seq`, starting from `hmm_guess`.
+Fit a `MultiSeqHMM` with the Baum-Welch (EM) algorithm, starting from a copy of `hmm_guess`.
 
-Return a tuple `(hmm_est, loglikelihood_evolution)` where `hmm_est` is the estimated HMM and `loglikelihood_evolution` is a vector of loglikelihood values, one per iteration of the algorithm.
+`obs_sequences[s]` is the observation sequence of sequence `s` (a vector of observations,
+for example `eachcol(V)` for a matrix `V` of size visible units × time steps).
+
+Each iteration runs forward-backward on every sequence, then updates the initial
+distributions and transition matrices of each sequence, and the shared emission
+parameters of each state (by numerical optimisation with `Optim`).
+
+Returns `(hmm_est, logL_evolution)`. `logL_evolution[i]` is the objective at the start of
+iteration `i`: the log-likelihood of all sequences plus the log-prior of the model (for
+RBM emissions, minus the `l2` penalty, see `logdensityof(::SingleSeqHMM)`).
 
 # Keyword arguments
 
-- `atol`: minimum loglikelihood increase at an iteration of the algorithm (otherwise the algorithm is deemed to have converged)
-- `max_iterations`: maximum number of iterations of the algorithm
-- `loglikelihood_increasing`: whether to throw an error if the loglikelihood decreases
-- `optimizer`, `options`: `Optim` optimizer and options used to fit the emission parameters of each state
+- `atol=1e-5`: stop when the objective increases by less than `atol` in one iteration.
+- `max_iterations=100`: maximum number of iterations.
+- `loglikelihood_increasing=true`: throw an error if the objective decreases by more than
+  `atol`. The emission step is a numerical optimisation, so a small decrease is possible.
+- `callback`: called as `callback((; iteration, logL_evolution))` at the start of each
+  iteration.
+- `optimizer=Optim.LBFGS()`, `options=Optim.Options()`: passed to `Optim.optimize` for the
+  emission parameters of each state.
 """
 function HiddenMarkovModels.baum_welch(
     hmm_guess::MultiSeqHMM,
@@ -99,7 +112,13 @@ end
 """
     baum_welch_transition_update!(trans, logtrans, expected)
 
-Update the transition matrix `trans` and `logtrans` in place using the expected transition counts `expected`.
+M-step for one transition matrix. `expected[i, j]` is the expected number of transitions
+from state `i` to state `j` (summed over time). Writes the new transition matrix into
+`trans` and its elementwise log into `logtrans`.
+
+The generic method normalises each row of `expected`. Constrained transition types
+(`GroupedTransitions`, `SparseTransitions`, `AnnealedTransitions`) add methods with their
+own update rule.
 """
 function baum_welch_transition_update!(trans::T, logtrans::LT, expected::AbstractMatrix) where {T<:AbstractMatrix, LT<:AbstractMatrix}
     @argcheck size(trans) == size(expected) DimensionMismatch
@@ -132,15 +151,20 @@ function StatsAPI.fit!(
 
     # Fit transitions
     Threads.@threads for (ξ, trans, logtrans) in zip(ξs, transitions(hmm), logtransitions(hmm)) |> collect
-        scratch = ξ[end]  # use ξ[end] as scratch space since it is zero anyway
+        # ξ[end] is always zero (no transition after the last time step), so reuse it to
+        # hold the summed counts.
+        scratch = ξ[end]
         fill!(scratch, zero(eltype(scratch)))
         for t in 1:(length(ξ)-1)
             scratch .+= ξ[t]
         end
+        # The small offset keeps every transition probability positive, so that the log
+        # stays finite and an unvisited state does not produce a zero row.
         baum_welch_transition_update!(trans, logtrans, scratch .+ 1e-9)
     end
 
-    # Fit observations
+    # Fit the emission parameters, one state at a time. Each state's parameter is shared
+    # by all sequences. :dynamic because the optimisation time varies between states.
     Threads.@threads :dynamic for j in 1:state_count(hmm)
         fit!(
             distribution.(emissions(hmm), Ref(selectdim(emission_parameters(hmm), 1, j))),
@@ -152,7 +176,7 @@ function StatsAPI.fit!(
     end
 
 
-    # Safety check
+    # Warn about the first problem found in each sequence before the check below throws.
     for (init, dists, trans) in zip(initialization.(hmm), obs_distributions.(hmm), transition_matrix.(hmm))
         if !(length(init) == length(dists) == size(trans, 1) == size(trans, 2))
             @warn "length(init) = $(length(init)), length(dists) = $(length(dists))), size(trans) = $(size(trans))"
@@ -188,7 +212,8 @@ function StatsAPI.fit!(
     ∇ = similar(θ0)
     ∇_tmp = similar(θ0)
 
-    # Compute cost, gradient, hessian as sum over sequences of those of individual sequences
+    # θ is shared, so its objective is the sum over sequences. Optim minimises, hence the
+    # minus signs.
     baum_objs_grads = baum_value_gradient.(dists, obs_sequences, γsⱼ)
 
     function f(θ)

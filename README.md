@@ -4,16 +4,30 @@
 [![](https://img.shields.io/badge/docs-dev-blue.svg)](https://gfayebedrin.github.io/HMMRBM.jl/dev)
 [![Build Status](https://github.com/gfayebedrin/HMMRBM.jl/actions/workflows/ci.yml/badge.svg)](https://github.com/gfayebedrin/HMMRBM.jl/actions/workflows/ci.yml)
 
-HMMRBM.jl couples multi-sequence Hidden Markov Models with Restricted Boltzmann Machine
-emission distributions. It reuses a shared RBM parameter across several observation
-streams, making it convenient to fit HMMs whose emissions are tied through a common latent
-representation.
+HMMRBM.jl fits hidden Markov models (HMMs) whose emission distributions are given by
+pre-trained Restricted Boltzmann Machines (RBMs). Each hidden state is described by a
+vector in the RBM's hidden-unit space, and emits visible configurations from the RBM
+conditioned on that vector.
+
+Several sequences can be fitted together, each with its own RBM, initial distribution and
+transition matrix. The hidden vectors of the states are shared by all sequences, so a
+state has the same meaning in every sequence. This needs RBMs with the same number of
+hidden units whose hidden units correspond to each other.
+
+The package builds on [HiddenMarkovModels.jl](https://github.com/gdalle/HiddenMarkovModels.jl)
+and [RestrictedBoltzmannMachines.jl](https://github.com/cossio/RestrictedBoltzmannMachines.jl).
 
 ## Features
-- Multi-sequence HMM container that exposes each sequence as a standard `HiddenMarkovModels.jl` model
-- RBM-backed emission families with optional mixture logits and ℓ2 regularisation
-- Baum–Welch integrations that optimise the shared RBM parameters alongside HMM structure
-- Optional HDF5 extension for persisting trained models
+- `MultiSeqHMM`: several HMMs with shared emission parameters. `hmm[s]` is the HMM of
+  sequence `s` and works with the `HiddenMarkovModels.jl` functions (`forward_backward`,
+  `viterbi`, `logdensityof`, ...).
+- Emissions from one hidden vector per state (`RBMEmission`), or from a mixture of hidden
+  vectors per state (`RBMMultiEmission`), with an optional ℓ2 penalty on the hidden vectors.
+- Baum-Welch training: closed-form updates for the initial distributions and transition
+  matrices, numerical optimisation (`Optim.jl`) for the hidden vectors.
+- Constrained transition matrices: `GroupedTransitions`, `SparseTransitions`,
+  `AnnealedTransitions`.
+- Saving and loading to HDF5 (package extension, loaded with `using HDF5`).
 
 ## Installation
 
@@ -29,27 +43,32 @@ Pkg.add("HMMRBM")
 To enable HDF5 serialization helpers, also install `HDF5.jl`; loading it activates the
 package extension automatically.
 
-## Quick Start
+## Quick start
 
 ```julia
 using HMMRBM
 using HiddenMarkovModels
 
-# Assume `rbms` contains one trained RBM per observation sequence
-rbms = [...]  # e.g. Vector{RestrictedBoltzmannMachines.RBM}
+# One trained RBM per sequence, all with the same number of hidden units.
+rbms = [...]  # Vector of RestrictedBoltzmannMachines.RBM
 
-hmm0 = HMMRBM.hmm_rbm(rbms, 3; l2=1e-2)
-
-# Observations must be provided as a vector of sequences (one per RBM)
+# One observation sequence per RBM. A sequence is a vector of visible configurations,
+# for example eachcol(V) for a matrix V of size visible units × time steps.
 obs_sequences = [...]
 
-hmm_est, logL = HiddenMarkovModels.baum_welch(
-    hmm0,
-    obs_sequences;
-    max_iterations=50,
-    loglikelihood_increasing=true,
-)
+hmm0 = hmm_rbm(rbms, 3; l2=1e-2)  # 3 states, penalty 1e-2 on the hidden vectors
+
+hmm_est, logL = baum_welch(hmm0, obs_sequences; max_iterations=50)
+
+emission_parameters(hmm_est)  # 3 × n_hidden: the hidden vector of each state
+transitions(hmm_est)          # one 3 × 3 transition matrix per sequence
+viterbi(hmm_est[1], obs_sequences[1])  # most likely state path of sequence 1
 ```
+
+## Citing
+
+If you use HMMRBM.jl in your research, please cite it with the metadata in
+[CITATION.cff](CITATION.cff) (GitHub shows it under "Cite this repository").
 
 ## License
 

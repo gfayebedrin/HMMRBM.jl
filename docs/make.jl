@@ -6,7 +6,7 @@ using HiddenMarkovModels
 
 makedocs(
     sitename="HMMRBM.jl",
-    authors="Guillaume Faye-Bedrin",
+    authors="Guillaume Faye-Bédrin",
     repo=GitHub("gfayebedrin", "HMMRBM.jl"),
     pages=[
         "Home" => "index.md",

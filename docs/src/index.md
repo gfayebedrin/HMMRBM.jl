@@ -1,20 +1,28 @@
 # HMMRBM.jl
 
-HMMRBM.jl couples Hidden Markov Models with Restricted Boltzmann Machine (RBM) emission models. It extends [`HiddenMarkovModels.jl`](https://gdalle.github.io/HiddenMarkovModels.jl/stable/) by providing multi-sequence training utilities and RBM-based observation families sourced from [`RestrictedBoltzmannMachines.jl`](https://cossio.github.io/RestrictedBoltzmannMachines.jl/stable/).
+HMMRBM.jl fits hidden Markov models (HMMs) whose emission distributions are given by
+pre-trained restricted Boltzmann machines (RBMs). It builds on
+[`HiddenMarkovModels.jl`](https://gdalle.github.io/HiddenMarkovModels.jl/stable/) and
+[`RestrictedBoltzmannMachines.jl`](https://cossio.github.io/RestrictedBoltzmannMachines.jl/stable/).
 
-It implements hidden Markov models trained on multiple sequences of observations obtained from distinct emission distributions that share the emission parameter.
-The result of training is a transition matrix for each sequence and one emission parameter for all sequences.
+Each hidden state is described by a real vector `h` in the hidden-unit space of the RBM.
+In that state, the observations are drawn from the RBM's visible layer with the hidden
+units clamped to `h`, that is from `P(v | h)`. Training learns one such vector per state
+(or a small mixture of them).
 
-It also implements emission distributions that use a pre-trained restricted Boltzmann machine as parametric emission, and hidden vector as emission parameter.
-This allows training HMMs with latent-aligned RBMs as the emission distribution.
+Several sequences can be fitted together. Each sequence has its own RBM, initial
+distribution and transition matrix, but the hidden vectors of the states are shared, so
+state `j` has the same meaning in every sequence. This requires RBMs whose hidden units
+correspond to each other across sequences.
 
-Trained HMMs can be persisted with [HDF5.jl](https://juliaio.github.io/HDF5.jl/stable/).
+Trained models can be saved to and loaded from HDF5 files with
+[HDF5.jl](https://juliaio.github.io/HDF5.jl/stable/).
 
 ## Installation
 
 HMMRBM.jl is registered in the [BrainRegistry.jl](https://github.com/gfayebedrin/BrainRegistry.jl) registry.
 
-To activate the registry, do
+To add the registry, run
 
 ```julia
 using Pkg
@@ -23,7 +31,7 @@ pkg"registry add https://github.com/gfayebedrin/BrainRegistry.jl"
 
 This only needs to be done once per Julia installation.
 
-To install the package, do
+To install the package, run
 
 ```julia
 using Pkg

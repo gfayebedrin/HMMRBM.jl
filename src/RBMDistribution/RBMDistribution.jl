@@ -1,12 +1,15 @@
-# RBMDistribution.jl
-
-# --- RBMEmission and RBMEmissionFamily definitions ---
-
 """
     RBMEmission(rbm, hidden, l2)
 
-Concrete emission distribution backed by an RBM and a single hidden vector. The `l2`
-value stores the regularisation strength used during training.
+The conditional distribution `P(v | h)` of the visible units of `rbm` when its hidden units
+are clamped to the real-valued vector `h = hidden`. The visible units are then independent:
+
+    log P(v | h) = vᵀ W h - E_v(v) - Σᵢ Γᵢ(θᵢ + (W h)ᵢ)
+
+where `E_v` is the visible-layer energy (the field term) and `Γᵢ` the cumulant generating
+function of visible unit `i`. In an HMM, `h` is the learned parameter of one state.
+
+`l2` is the weight of the penalty `l2 * sum(abs2, h)` used when fitting `h`.
 """
 struct RBMEmission{H} <: Distribution
     rbm::RestrictedBoltzmannMachines.RBM
@@ -17,15 +20,13 @@ end
 """
     RBMEmissionFamily(rbm, l2)
 
-Distribution family that turns hidden vectors into `RBMEmission` instances using the
-supplied RBM and regularisation coefficient.
+The family of [`RBMEmission`](@ref) distributions of a fixed, pre-trained `rbm`,
+parameterised by the hidden vector `h`. `l2` is the weight of the penalty on `h`.
 """
 struct RBMEmissionFamily <: DistributionFamily{RBMEmission}
     rbm::RestrictedBoltzmannMachines.RBM
     l2::Real
 end
-
-# -- Accessors ---
 
 hidden(dist::RBMEmission) = dist.hidden
 
@@ -34,8 +35,6 @@ rbm(dist::RBMEmissionFamily) = dist.rbm
 
 l2(dist::RBMEmission) = dist.l2
 l2(dist::RBMEmissionFamily) = dist.l2
-
-# --- Distribution interface ---
 
 family(dist::RBMEmission) = RBMEmissionFamily(dist.rbm, dist.l2)
 
@@ -50,9 +49,6 @@ function DensityInterface.logdensityof(dist::RBMEmission, obs::AbstractVector)
     log_P_v_given_h(rbm(dist), obs, hidden(dist))
 end
 
-
-# --- DistributionFamily interface ---
-
 function distribution(dist::RBMEmissionFamily, hidden)
     RBMEmission(dist.rbm, hidden, dist.l2)
 end
@@ -61,20 +57,26 @@ end
 """
     baum_value_gradient(dist::RBMEmissionFamily, obs_seq, γⱼ)
 
-Objective and gradient of the Baum-Welch update of the hidden vector of one state.
+Objective and gradient for fitting the hidden vector `h` of state `j` on one sequence:
 
-## Optimisation
-The `γⱼ`-weighted sums over time are computed once, so each evaluation costs
-`O(n_visible * n_hidden)` independently of the sequence length.
+    f(h) = Σₜ γⱼ[t] log P(vₜ | h) - l2 * sum(abs2, h)
+
+Only `vᵀ W h` involves both `v` and `h`, and it is linear in `v`, so the sums over time
+reduce to `Σₜ γⱼ[t] vₜ`, `Σₜ γⱼ[t] E_v(vₜ)` and `Σₜ γⱼ[t]`. These are
+computed once, so each evaluation of `f` or `grad!` costs `O(n_visible * n_hidden)`
+whatever the sequence length.
 """
 function baum_value_gradient(dist::RBMEmissionFamily, obs_seq::AbstractVector, γⱼ::AbstractVector)
 
+    # Visible units × time. For `eachcol(V)` this is `V` itself, with no copy.
     obs_mat = obs_seq isa Base.Slices ? Base.parent(obs_seq) : reduce(hcat, obs_seq)
     r = rbm(dist)
     Wᵀv̄ = r.w' * (obs_mat * γⱼ)
     Ē = γⱼ ⋅ vec(RestrictedBoltzmannMachines.energy(r.visible, obs_mat))
     Γ = sum(γⱼ)
 
+    # Optim usually calls f and grad! at the same point, so the visible inputs W h are
+    # cached and recomputed only when h changes.
     lasth = fill(convert(eltype(γⱼ), NaN), length(r.hidden))
     inputs = similar(γⱼ, length(r.visible))
     cumulants = similar(inputs)
@@ -103,10 +105,12 @@ end
 """
     logdensityof(hmm::SingleSeqHMM)
 
-Log-density regularisation term for `SingleSeqHMM` instances whose emissions are
-`RBMEmission`.
+Log-prior of the hidden vectors of an HMM with RBM emissions: `-l2 * Σⱼ sum(abs2, hⱼ)`,
+with `l2 = hyperparameters(hmm).l2`. It is added to the log-likelihood reported by
+`baum_welch`.
 
-HMMs using RBMEmission must have hyperparameter `l2` for regularization.
+The hidden vectors are shared, but this term is counted once per sequence, matching the
+penalty in the fitting objective, which is also summed over sequences.
 """
 function DensityInterface.logdensityof(hmm::SingleSeqHMM{<:MultiSeqHMM{<:Any,<:RBMEmissionFamily,<:Any,<:Any,<:Any},<:Any})
     l2 = hyperparameters(hmm).l2

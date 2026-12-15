@@ -1,9 +1,13 @@
-# Multi-sequence Hidden Markov Models
+# Multi-sequence hidden Markov models
 
-HMMRBM extends `HiddenMarkovModels.jl` with multi-sequence containers that reuse the same
-emission parameters across several observation streams. Each sequence keeps its own
-initial distribution and transition matrix, while a shared parameter tensor drives the
-Restricted Boltzmann Machine emissions.
+A `MultiSeqHMM` holds `S` HMMs with the same `N` states. Each sequence has its own
+initial distribution and transition matrix. The emission parameters are one array `θ`
+whose first dimension indexes the states and which is shared by all sequences. Each
+sequence turns `θ` into emission distributions through its own emission family (for RBM
+emissions, its own RBM).
+
+`hmm[s]` is a `SingleSeqHMM`, a view of sequence `s` that implements the
+`HiddenMarkovModels.jl` interface, so the usual inference functions apply to it.
 
 ## Types
 
@@ -38,9 +42,8 @@ HMMRBM.baum_welch_transition_update!
 
 ## Saving
 
-Persistence helpers are provided when the optional dependency
-[`HDF5.jl`](https://juliaio.github.io/HDF5.jl/stable/) is available. Loading the package
-with `using HDF5` triggers the extension that defines the persistence methods.
+These functions are defined by a package extension, loaded with `using HDF5`
+([HDF5.jl](https://juliaio.github.io/HDF5.jl/stable/)).
 
 ```@docs
 HMMRBM.MultiSeqHMM_to_group!

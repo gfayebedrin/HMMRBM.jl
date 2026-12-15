@@ -74,29 +74,36 @@ export load_hmm
 """
     MultiSeqHMM_to_group!(group, hmm; kwargs...)
 
-Persist a `MultiSeqHMM` into an HDF5 group and optionally store metadata in a dedicated
-`info` subgroup.
+Write `hmm` into an HDF5 file or group. Available after `using HDF5`.
+
+Layout: `inits/init_s` and `transitions/trans_s` for each sequence `s`,
+`emission_parameters` for the shared parameter array, `hyperparameters/<name>` for each
+hyperparameter, and `info/<key>` for each keyword argument (free-form metadata).
+
+The emission families (the RBMs) are not saved. Constrained transition matrices are
+saved as dense matrices, so they load back as plain `Matrix`.
 """
 function MultiSeqHMM_to_group! end
 """
     MultiSeqHMM_from_group(group; emissions)
 
-Rebuild a `MultiSeqHMM` from datasets stored in an HDF5 group. The caller supplies the
-emission families that match the stored parameters.
+Read a `MultiSeqHMM` written by [`MultiSeqHMM_to_group!`](@ref). `emissions` is the
+vector of emission families (one per sequence, in the saved order), which the file does
+not contain. Available after `using HDF5`.
 """
 function MultiSeqHMM_from_group end
 """
     save_hmm(hmm, filename; kwargs...)
 
-Write a `MultiSeqHMM` to an HDF5 file, forwarding keyword arguments to
-`MultiSeqHMM_to_group!`.
+Write `hmm` to a new HDF5 file. Keyword arguments are stored as metadata, see
+[`MultiSeqHMM_to_group!`](@ref). Available after `using HDF5`.
 """
 function save_hmm end
 """
     load_hmm(filename; emissions)
 
-Load a `MultiSeqHMM` from an HDF5 file by reading the saved arrays and pairing them with
-the provided emission families.
+Read a `MultiSeqHMM` from a file written by [`save_hmm`](@ref), using the given emission
+families. Available after `using HDF5`.
 """
 function load_hmm end
 

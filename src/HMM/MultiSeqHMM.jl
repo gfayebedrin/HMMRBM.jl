@@ -1,11 +1,8 @@
-# MultiSeqHMM.jl
-
-# --- MultiSeqHMM and SingleSeqHMM definitions ---
-
 """
     struct SingleSeqHMM{T,I<:Integer} <: AbstractHMM
 
-A single-sequence Hidden Markov Model (HMM) view into a `MultiSeqHMM`.
+The HMM of one sequence of a `MultiSeqHMM`, as a `HiddenMarkovModels.AbstractHMM`. It is a
+view: it holds the parent and the sequence index, and reads all parameters from the parent.
 """
 struct SingleSeqHMM{T,I<:Integer} <: AbstractHMM
     parent::T
@@ -15,15 +12,16 @@ end
 """
     struct MultiSeqHMM{T,F,AV,AM,Aθ} <: AbstractVector{SingleSeqHMM{MultiSeqHMM{T,F,AV,AM,Aθ},Int}}
 
-A multi-sequence Hidden Markov Model (HMM) whose emission distributions share parameters across sequences.
+A set of HMMs, one per observed sequence, with the same number of states and shared
+emission parameters. Each sequence `s` has its own initial distribution, transition matrix
+and emission family. The emission distribution of state `j` in sequence `s` is
+`distribution(emissions[s], selectdim(θ, 1, j))`, so state `j` means the same thing in
+every sequence even when the families differ (for example one RBM per recording).
 
-It acts as a collection of single-sequence HMMs (`SingleSeqHMM`), one per observed sequence.
+`hmm[s]` is the `SingleSeqHMM` of sequence `s`, which can be used with the functions of
+`HiddenMarkovModels.jl`.
 
-Type `F` is the emission distribution family type and must implement `distribution(::F, parameter)`.
-
-The returned distribution type must implement:
-- `Random.rand(::AbstractRNG, dist)`
-- `DensityInterface.logdensityof(dist, obs)`
+`F` is the emission family type, see [`DistributionFamily`](@ref).
 """
 struct MultiSeqHMM{T,F,AV,AM,Aθ} <: AbstractVector{SingleSeqHMM{MultiSeqHMM{T,F,AV,AM,Aθ},Int}}
     inits::Vector{AV}
@@ -34,11 +32,19 @@ struct MultiSeqHMM{T,F,AV,AM,Aθ} <: AbstractVector{SingleSeqHMM{MultiSeqHMM{T,F
     θ::Aθ
     hyperparameters::NamedTuple
 
-
     """
-        MultiSeqHMM(inits, transitions, emissions, θ; hyperparameters=NamedTuple())
+        MultiSeqHMM(inits, transitions, emissions, θ, hyperparameters=(;))
 
-    Construct a `MultiSeqHMM` instance.
+    With `S` sequences and `N` states:
+    - `inits`: `S` probability vectors of length `N`.
+    - `transitions`: `S` row-stochastic `N × N` matrices (row = current state).
+    - `emissions`: `S` emission families.
+    - `θ`: shared emission parameters, with first dimension `N`. Slice `j` along the first
+      dimension is the parameter of state `j`.
+    - `hyperparameters`: a `NamedTuple` (RBM emissions need `l2`).
+
+    The log versions of `inits` and `transitions` are computed here and kept in sync by
+    training.
     """
     function MultiSeqHMM(
         inits::Vector{AV},
@@ -48,12 +54,10 @@ struct MultiSeqHMM{T,F,AV,AM,Aθ} <: AbstractVector{SingleSeqHMM{MultiSeqHMM{T,F
         hyperparameters::NamedTuple=(;)
     ) where {T<:Real,F<:DistributionFamily,AV<:AbstractVector{T},AM<:AbstractMatrix{T},Aθ<:AbstractArray{T}}
 
-        # --- Basic length checks ---
         number_of_submodels = length(inits)
         @argcheck number_of_submodels == length(transitions) "Number of inits and transitions must match"
         @argcheck number_of_submodels == length(emissions) "Number of inits, transitions, and emissions must match"
 
-        # --- Check transition shapes and init sizes ---
         Ns = Int[]
         for (s, (π, A_mat)) in enumerate(zip(inits, transitions))
             nA, mA = size(A_mat)
@@ -62,16 +66,13 @@ struct MultiSeqHMM{T,F,AV,AM,Aθ} <: AbstractVector{SingleSeqHMM{MultiSeqHMM{T,F
             push!(Ns, nA)
         end
 
-        # --- Consistent state count ---
         N = Ns[1]
         @argcheck all(Ns .== N) "Sequences have inconsistent number of states: $(Ns)"
         @argcheck size(θ, 1) == N "θ first dimension $(size(θ,1)) must match number of states $N"
 
-        # --- Backend consistency checks ---
         @argcheck eltype(first(inits)) == eltype(first(transitions)) == eltype(θ) "Element types of inits, transitions, θ must match"
         @argcheck typeof(first(inits)) <: AbstractArray && typeof(first(transitions)) <: AbstractArray "Init and transition arrays must be concrete AbstractArrays"
 
-        # --- Valid probability checks ---
         for (s, π) in enumerate(inits)
             @argcheck HiddenMarkovModels.valid_prob_vec(π) "Init vector $s is not a valid probability vector"
         end
@@ -79,8 +80,6 @@ struct MultiSeqHMM{T,F,AV,AM,Aθ} <: AbstractVector{SingleSeqHMM{MultiSeqHMM{T,F
             @argcheck HiddenMarkovModels.valid_trans_mat(A_mat) "Transition matrix $s is not a valid transition matrix"
         end
 
-
-        # --- Log versions ---
         loginits = [log.(π) for π in inits]
         logtransitions = [log.(trans) for trans in transitions]
 
@@ -89,67 +88,64 @@ struct MultiSeqHMM{T,F,AV,AM,Aθ} <: AbstractVector{SingleSeqHMM{MultiSeqHMM{T,F
 end
 
 
-# --- MultiSeqHMM methods ---
-
-# Accessors
-
 """
     inits(hmm::MultiSeqHMM)
 
-Get the vector of initial state distributions for each sequence.
+Initial state distributions, one vector per sequence.
 """
 inits(hmm::MultiSeqHMM) = hmm.inits
 
 """
     loginits(hmm::MultiSeqHMM)
 
-Get the vector of log initial state distributions for each sequence.
+Elementwise log of [`inits`](@ref), one vector per sequence.
 """
 loginits(hmm::MultiSeqHMM) = hmm.loginits
 
 """
     transitions(hmm::MultiSeqHMM)
 
-Get the vector of transition matrices for each sequence.
+Transition matrices, one per sequence. Entry `(i, j)` is the probability of going from state `i` to state `j`.
 """
 transitions(hmm::MultiSeqHMM) = hmm.transitions
 
 """
     logtransitions(hmm::MultiSeqHMM)
 
-Get the vector of log transition matrices for each sequence.
+Elementwise log of [`transitions`](@ref), one matrix per sequence.
 """
 logtransitions(hmm::MultiSeqHMM) = hmm.logtransitions
 
 """
     emissions(hmm::MultiSeqHMM)
 
-Get the vector of emission distribution families for each sequence.
+Emission families, one per sequence.
 """
 emissions(hmm::MultiSeqHMM) = hmm.emissions
 
 """
     emission_parameters(hmm)
 
-Get the shared emission parameters for the HMM.
+The emission parameters shared by all sequences, as one array whose first dimension
+indexes the states. For RBM emissions this is `n_states × n_hidden` (one hidden vector per
+state), or `n_states × n_mix × (n_hidden + 1)` for mixtures (see [`RBMMultiEmission`](@ref)).
 """
 emission_parameters(hmm::MultiSeqHMM) = hmm.θ
 
 """
     hyperparameters(hmm)
 
-Get the hyperparameters `NamedTuple` for the HMM.
+The `NamedTuple` of hyperparameters, for example `(; l2)` for RBM emissions.
 """
 hyperparameters(hmm::MultiSeqHMM) = hmm.hyperparameters
 
 """
     state_count(hmm)
 
-Get the number of hidden states in the HMM.
+Number of hidden states.
 """
 state_count(hmm::MultiSeqHMM) = size(emission_parameters(hmm), 1)
 
-# Interface
 Base.size(hmm::MultiSeqHMM) = (length(inits(hmm)),)
 Base.getindex(hmm::MultiSeqHMM, s::Integer) = SingleSeqHMM(hmm, Int(s))
 
@@ -170,10 +166,6 @@ function HiddenMarkovModels.valid_hmm(hmm::MultiSeqHMM)
     all(HiddenMarkovModels.valid_hmm, hmm)
 end
 
-
-# --- SingleSeqHMM methods ---
-
-# Constructors
 function SingleSeqHMM(
     parent::MultiSeqHMM,
     sequence_index::I
@@ -185,25 +177,24 @@ function SingleSeqHMM(
     return SingleSeqHMM{typeof(parent),I}(parent, sequence_index)
 end
 
-# Accessors
 """
     parent(hmm::SingleSeqHMM)
 
-Get the parent `MultiSeqHMM` of the single-sequence HMM.
+The `MultiSeqHMM` that `hmm` is a view of.
 """
 parent(hmm::SingleSeqHMM) = hmm.parent
 
 """
     sequence_index(hmm::SingleSeqHMM)
 
-Get the sequence index of the single-sequence HMM within its parent `MultiSeqHMM`.
+Index of the sequence of `hmm` within its parent.
 """
 sequence_index(hmm::SingleSeqHMM) = hmm.sequence_index
 
 """
     emission(hmm::SingleSeqHMM)
 
-Get the emission distribution family for the single-sequence HMM.
+Emission family of the sequence of `hmm`.
 """
 emission(hmm::SingleSeqHMM) = emissions(parent(hmm))[sequence_index(hmm)]
 
@@ -213,7 +204,6 @@ hyperparameters(hmm::SingleSeqHMM) = hyperparameters(parent(hmm))
 
 state_count(hmm::SingleSeqHMM) = state_count(parent(hmm))
 
-# Interface
 function HiddenMarkovModels.initialization(hmm::SingleSeqHMM)
     return inits(parent(hmm))[sequence_index(hmm)]
 end

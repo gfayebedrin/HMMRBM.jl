@@ -1,12 +1,16 @@
-# RBMMultiDistribution.jl
-
-# --- RBMMultiEmission and RBMMultiEmissionFamily definitions ---
-
 """
     RBMMultiEmission(rbm, θ, l2)
+    RBMMultiEmission(rbm, hiddens, logits, l2)
 
-Emission distribution representing an RBM backed mixture. The stacked parameter `θ`
-contains logits and hidden vectors, while `l2` records the regularisation strength.
+A mixture of [`RBMEmission`](@ref) distributions of the same `rbm`:
+
+    P(v) = Σₖ aₖ P(v | hₖ),   a = softmax(logits)
+
+`θ` is an `n_mix × (n_hidden + 1)` matrix: column 1 holds the `logits`, columns
+`2:end` hold the hidden vectors, one per row (`hiddens` is `n_mix × n_hidden`).
+Keeping both in one array lets the optimiser fit them together.
+
+`l2` is the weight of the penalty `l2 * sum(abs2, hiddens)`. The logits are not penalised.
 """
 struct RBMMultiEmission{Θ} <: Distribution
     rbm::RestrictedBoltzmannMachines.RBM
@@ -17,23 +21,18 @@ end
 """
     RBMMultiEmissionFamily(rbm, l2)
 
-Distribution family that converts stacked logits and hidden vectors into
-`RBMMultiEmission` instances.
+The family of [`RBMMultiEmission`](@ref) distributions of a fixed, pre-trained `rbm`,
+parameterised by the stacked array `θ`. In a `MultiSeqHMM` the shared parameter is then
+an `n_states × n_mix × (n_hidden + 1)` array.
 """
 struct RBMMultiEmissionFamily <: DistributionFamily{RBMMultiEmission}
     rbm::RestrictedBoltzmannMachines.RBM
     l2::Real
 end
 
-
-# --- Constructors ---
-
 function RBMMultiEmission(rbm::RestrictedBoltzmannMachines.RBM, hiddens::AbstractArray, logits::AbstractArray, l2::Real)
     RBMMultiEmission(rbm, stack_vector_matrix(logits, hiddens), l2)
 end
-
-
-# --- Accessors ---
 
 θ(dist::RBMMultiEmission) = dist.θ
 
@@ -45,8 +44,6 @@ l2(dist::RBMMultiEmissionFamily) = dist.l2
 
 logits(dist::RBMMultiEmission) = first(unstack_vector_matrix(θ(dist)))
 hiddens(dist::RBMMultiEmission) = last(unstack_vector_matrix(θ(dist)))
-
-# --- Distribution interface ---
 
 family(dist::RBMMultiEmission{Θ}) where {Θ} = RBMMultiEmissionFamily(dist.rbm, dist.l2)
 
@@ -72,6 +69,9 @@ function distribution(dist::RBMMultiEmissionFamily, θ)
     RBMMultiEmission(rbm(dist), θ, l2(dist))
 end
 
+# Quantities that depend only on θ, shared by f and grad! in `baum_value_gradient`. The
+# sizes are only known at the first call (the number of components comes from length(θ)),
+# so the arrays start empty.
 mutable struct BaumCache{T}
     lastθ::Vector{T}
     log_aₖ::Vector{T}
@@ -113,8 +113,6 @@ function baum_value_gradient(dist::RBMMultiEmissionFamily, obs_seq::AbstractVect
         cache.is_initialized = true
     end
 
-    # Common calculations
-
     cache = BaumCache(eltype(γⱼ))
 
     function calculate_common!(θ::Vector)
@@ -133,8 +131,7 @@ function baum_value_gradient(dist::RBMMultiEmissionFamily, obs_seq::AbstractVect
         end
     end
 
-    # Objective and gradient
-
+    # f(θ) = Σₜ γⱼ[t] log Σₖ aₖ P(vₜ | hₖ) - l2 * sum(abs2, hiddens)
     function f(θ::Vector)
         calculate_common!(θ)
         γⱼ ⋅ cache.log_prob_state - l2(dist) * sum(abs2, cache.hiddens)
@@ -143,6 +140,8 @@ function baum_value_gradient(dist::RBMMultiEmissionFamily, obs_seq::AbstractVect
     function grad!(∇::Vector, θ::Vector)
         calculate_common!(θ)
 
+        # Derivative of log Σₖ aₖ P(vₜ | hₖ) with respect to logit k: the posterior
+        # probability of component k at time t minus its prior weight aₖ.
         responsability = similar(cache.log_prob_component)
         @. responsability = exp(cache.log_aₖ' + cache.log_prob_component - cache.log_prob_state) - exp(cache.log_aₖ') # Matrix indexed by t (time), k (mixture components)
 
@@ -162,7 +161,11 @@ end
 
 
 """
-HMMs using RBMMultiEmission must have hyperparameter `l2` for regularization.
+    logdensityof(hmm::SingleSeqHMM)
+
+Log-prior of the hidden vectors of an HMM with mixture RBM emissions:
+`-l2 * Σⱼ sum(abs2, hiddensⱼ)`, with `l2 = hyperparameters(hmm).l2`. As for
+[`RBMEmission`](@ref), it is counted once per sequence.
 """
 function DensityInterface.logdensityof(hmm::SingleSeqHMM{<:MultiSeqHMM{<:Any,<:RBMMultiEmissionFamily,<:Any,<:Any,<:Any},<:Any})
     l2 = hyperparameters(hmm).l2

@@ -1,10 +1,9 @@
 # Grouped transition matrices
 
-`GroupedTransitions` stores transition probabilities for models whose states can be
-partitioned into equally sized groups. Entries on the diagonal blocks stay fully
-parameterised while every off-diagonal block shares a single probability per pair of
-groups. This reduces the number of learnable parameters and keeps the transition matrix
-stochastic after each Baum–Welch update.
+`GroupedTransitions` is a transition matrix for states split into equally sized groups.
+Transitions inside a group are free parameters. Transitions from a group to another
+group share one probability per pair of groups. This reduces the number of parameters to
+fit, and the Baum-Welch update keeps the matrix row-stochastic.
 
 ```julia
 julia> trans = HMMRBM.GroupedTransitions(3, 2);  # 3 groups, 2 states each
@@ -16,9 +15,9 @@ julia> trans[1, 4]
 0.16666666666666666
 ```
 
-Grouped transitions can be passed directly to the `transitions` field of `MultiSeqHMM`
-and will be kept consistent during the EM loop via
-`HMMRBM.baum_welch_transition_update!`.
+A `GroupedTransitions` can be used as a transition matrix of a `MultiSeqHMM`. Training
+then updates it with the method of `HMMRBM.baum_welch_transition_update!` below, which
+keeps the grouped structure.
 
 ## Constructors
 

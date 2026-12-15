@@ -1,10 +1,18 @@
 """
     hmm_rbm(rbms, n_states; l2=0.0)
 
-Create a `MultiSeqHMM` that ties each observed sequence to one RBM while sharing a common
-number of hidden Markov states. Initial probabilities and transition matrices are seeded
-with simple defaults, and the returned model stores the provided ℓ2 regularisation value
-in its hyperparameters.
+Build a starting `MultiSeqHMM` with `n_states` states for one observed sequence per RBM in
+`rbms`. All RBMs must have the same hidden layer size, because the hidden vector of each
+state is shared by all sequences.
+
+- Initial distributions are uniform.
+- Each transition matrix is close to uniform with an extra weight of 1 on the diagonal
+  (so a self-transition has probability about `2 / (n_states + 1)`). Small random noise
+  breaks the symmetry between states, so the global RNG is used.
+- The emission parameters are an `n_states × size(rbm.hidden)...` array of zeros: every
+  state starts from the hidden vector `h = 0`.
+- `l2` is the weight of the penalty `l2 * sum(abs2, h)` on the hidden vectors. It is stored
+  in the emission families and in `hyperparameters(hmm).l2`.
 """
 function hmm_rbm(rbms::AbstractVector{<:RestrictedBoltzmannMachines.RBM}, n_states::Integer; l2::Real=0.0)
 

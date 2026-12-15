@@ -14,3 +14,11 @@ keywords:
   - julia
   - hidden markov models
   - restricted boltzmann machines
+doi: "10.5281/zenodo.25241875"
+identifiers:
+  - type: doi
+    value: "10.5281/zenodo.25241875"
+    description: "Concept DOI, resolves to the latest version"
+  - type: doi
+    value: "10.5281/zenodo.25241876"
+    description: "DOI of version 1.0.3"

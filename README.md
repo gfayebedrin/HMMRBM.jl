@@ -3,6 +3,7 @@
 [![](https://img.shields.io/badge/docs-stable-blue.svg)](https://gfayebedrin.github.io/HMMRBM.jl/stable)
 [![](https://img.shields.io/badge/docs-dev-blue.svg)](https://gfayebedrin.github.io/HMMRBM.jl/dev)
 [![Build Status](https://github.com/gfayebedrin/HMMRBM.jl/actions/workflows/ci.yml/badge.svg)](https://github.com/gfayebedrin/HMMRBM.jl/actions/workflows/ci.yml)
+[![DOI](https://zenodo.org/badge/DOI/10.5281/zenodo.25241875.svg)](https://doi.org/10.5281/zenodo.25241875)
 
 HMMRBM.jl fits hidden Markov models (HMMs) whose emission distributions are given by
 pre-trained Restricted Boltzmann Machines (RBMs). Each hidden state is described by a

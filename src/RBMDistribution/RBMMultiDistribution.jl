@@ -141,18 +141,20 @@ function baum_value_gradient(dist::RBMMultiEmissionFamily, obs_seq::AbstractVect
     function grad!(∇::Vector, θ::Vector)
         calculate_common!(θ)
 
-        # Derivative of log Σₖ aₖ P(vₜ | hₖ) with respect to logit k: the posterior
-        # probability of component k at time t minus its prior weight aₖ.
-        responsability = similar(cache.log_prob_component)
-        @. responsability = exp(cache.log_aₖ' + cache.log_prob_component - cache.log_prob_state) - exp(cache.log_aₖ') # Matrix indexed by t (time), k (mixture components)
+        # Posterior probability of component k at time t
+        posterior = similar(cache.log_prob_component) # Matrix indexed by t (time), k (mixture components)
+        @. posterior = exp(cache.log_aₖ' + cache.log_prob_component - cache.log_prob_state)
 
-        γresp = γⱼ .* responsability # Matrix indexed by t (time), k (mixture components)
+        γpost = γⱼ .* posterior # Matrix indexed by t (time), k (mixture components)
+        weight = vec(sum(γpost, dims=1)) # Vector indexed by k (mixture components)
 
-        grad_logits = vec(sum(γresp, dims=1)) # Vector indexed by k (mixture components)
+        # Derivative with respect to logit k: Σₜ γⱼ[t] (posterior[t, k] - aₖ)
+        grad_logits = weight .- sum(γⱼ) .* exp.(cache.log_aₖ)
 
         Wᵀσ = W' * RestrictedBoltzmannMachines.mean_v_from_h(rbm(dist), cache.hiddens') # Matrix indexed by μ (hidden units), k (mixture components)
 
-        grad_hiddens = γresp' * oW .- grad_logits .* Wᵀσ' .- 2 * l2(dist) * cache.hiddens
+        # Derivative with respect to hₖ: Σₜ γⱼ[t] posterior[t, k] (Wᵀvₜ - Wᵀ E[v | hₖ]) - 2 l2 hₖ
+        grad_hiddens = γpost' * oW .- weight .* Wᵀσ' .- 2 * l2(dist) * cache.hiddens
 
         ∇ .= stack_vector_matrix(grad_logits, grad_hiddens)[:]
     end

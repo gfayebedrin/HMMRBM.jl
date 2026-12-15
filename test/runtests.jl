@@ -2,6 +2,7 @@ using Test
 
 include("sets/utils_tests.jl")
 include("sets/emission_tests.jl")
+include("sets/emission_gradient_tests.jl")
 include("sets/hmm_tests.jl")
 include("sets/grouped_transitions_tests.jl")
 include("sets/sparse_transitions_tests.jl")

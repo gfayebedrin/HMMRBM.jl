@@ -60,7 +60,8 @@ DensityInterface.DensityKind(::RBMMultiEmission) = DensityInterface.HasDensity()
 
 function DensityInterface.logdensityof(dist::RBMMultiEmission, obs::AbstractVector)
     log_aₖ = logits(dist) .- logsumexp(logits(dist))
-    E = -RestrictedBoltzmannMachines.energy(rbm(dist), obs, hiddens(dist)')
+    # log P(v | hₖ) = F(hₖ) - E(v, hₖ), with F(h) = -log Σᵥ exp(-E(v, h))
+    E = RestrictedBoltzmannMachines.energy(rbm(dist), obs, hiddens(dist)')
     F = RestrictedBoltzmannMachines.free_energy_h(rbm(dist), hiddens(dist)')
     logsumexp(log_aₖ + F - E)
 end
